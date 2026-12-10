@@ -103,21 +103,42 @@
 
     <!-- 5. 路径变更影响 -->
     <details class="flow-section">
-      <summary>路径变更 → 区段/杆塔 影响评估</summary>
+      <summary>路径变更 → 区段/杆塔 影响评估（缺起点旧台账不计入受影响区段）</summary>
       <table class="data-table">
         <thead>
-          <tr><th>变更原因</th><th>影响程度</th><th>影响区段数</th><th>影响杆塔数</th></tr>
+          <tr><th>变更原因</th><th>影响程度</th><th>受影响区段数（可办理）</th><th>待核区段数</th><th>影响杆塔数</th><th>操作</th></tr>
         </thead>
         <tbody>
-          <tr v-for="(item, i) in data.routeImpacts" :key="i">
+          <tr v-for="(item, i) in data.routeImpacts" :key="i" :data-testid="`route-impact-row-${item.routeRow.id}`">
             <td>{{ item.routeRow['变更原因'] ?? '—' }}</td>
             <td>
               <span :class="'impact-' + item.impactLevel">{{ { high: '高', medium: '中', low: '低' }[item.impactLevel] }}</span>
             </td>
-            <td>{{ item.affectedSegments.length }}</td>
+            <td data-testid="impact-actionable-count">{{ item.affectedSegments.length }}</td>
+            <td data-testid="impact-pending-count">{{ item.pendingSegments.length }}</td>
             <td>{{ item.affectedPoles.length }}</td>
+            <td class="row-actions">
+              <RouterLink class="link" :to="`/reroute?route=${item.routeRow.id}`" :data-testid="`impact-open-${item.routeRow.id}`">
+                打开改线面板
+              </RouterLink>
+            </td>
           </tr>
-          <tr v-if="!data.routeImpacts.length"><td colspan="4" class="empty-state">暂无变更数据</td></tr>
+          <tr v-if="!data.routeImpacts.length"><td colspan="6" class="empty-state">暂无变更数据</td></tr>
+        </tbody>
+      </table>
+      <table v-if="data.routeImpacts.some((item) => item.scopeItems.length)" class="data-table scope-evidence">
+        <thead>
+          <tr><th>变更单</th><th>区段编号</th><th>归属判定</th><th>位置证明</th></tr>
+        </thead>
+        <tbody>
+          <template v-for="(item, i) in data.routeImpacts" :key="`scope-${i}`">
+            <tr v-for="scope in item.scopeItems" :key="`${item.routeRow.id}-${scope.segmentId}`" :data-testid="`impact-scope-${scope.segmentId}`">
+              <td>{{ item.routeRow['登记编号'] ?? item.routeRow.id }}</td>
+              <td>{{ scope.segmentId }}</td>
+              <td :data-testid="`impact-scope-state-${scope.segmentId}`">{{ scope.classification === 'actionable' ? '可办理' : '待核' }}</td>
+              <td>{{ scope.evidence }}</td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </details>
@@ -362,5 +383,8 @@ onMounted(() => {
 }
 .error-text {
   color: #b42318;
+}
+.scope-evidence {
+  margin-top: 8px;
 }
 </style>

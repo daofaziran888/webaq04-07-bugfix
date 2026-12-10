@@ -70,6 +70,45 @@
       </tbody>
     </table></div>
 
+    <!-- 光缆区段工作台：与改线面板共用同一套归属判定，可从这里重开施工接手回执 -->
+    <section v-if="meta.key === 'segment'" class="takeover-block" data-testid="segment-takeover">
+      <header class="takeover-head">
+        <h3>改线施工归属与接手回执</h3>
+        <button class="btn" type="button" data-testid="takeover-refresh" @click="loadOwnership">刷新归属</button>
+      </header>
+      <p class="page-desc">归属结论与改线施工面板完全一致；历史巡线交接按实际领取范围兼容显示。</p>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr><th>区段编号</th><th>归属判定</th><th>位置证明/接手说明</th><th>接手人</th><th>施工回执</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in ownership" :key="item.segmentId" :data-testid="`ownership-row-${item.segmentId}`">
+              <td>{{ item.segmentId }}</td>
+              <td :data-testid="`ownership-state-${item.segmentId}`">
+                <span :class="['badge', item.state]">{{ ownershipText(item.state) }}</span>
+              </td>
+              <td :data-testid="`ownership-evidence-${item.segmentId}`">{{ item.evidence }}</td>
+              <td>{{ item.assignee || '—' }}</td>
+              <td>
+                <button
+                  v-if="item.receiptNo"
+                  class="link"
+                  type="button"
+                  :data-testid="`reopen-receipt-${item.segmentId}`"
+                  @click="reopenFromWorkbench(item.receiptNo!)"
+                >
+                  重开 {{ item.receiptNo }}
+                </button>
+                <span v-else>—</span>
+              </td>
+            </tr>
+            <tr v-if="!ownership.length"><td colspan="5" class="empty-state">暂无区段归属数据</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
@@ -95,6 +134,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   createEntry,
@@ -103,8 +143,10 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
-import type { EntryRow } from '@/data/types'
+import { getOwnership, reopenReceipt } from '@/api/takeover-service'
+import type { EntryRow, SegmentOwnership } from '@/data/types'
 
+const router = useRouter()
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
@@ -115,6 +157,33 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const ownership = ref<SegmentOwnership[]>([])
+
+function ownershipText(state: SegmentOwnership['state']): string {
+  if (state === 'actionable') return '可办理'
+  if (state === 'pending') return '待核'
+  return '未关联'
+}
+
+function loadOwnership() {
+  if (props.moduleKey === 'segment') {
+    ownership.value = getOwnership()
+  }
+}
+
+function reopenFromWorkbench(receiptNo: string) {
+  const receipt = reopenReceipt(receiptNo)
+  if (!receipt) {
+    errorMessage.value = `没有找到回执 ${receiptNo}`
+    return
+  }
+  // 从区段工作台重开施工接手回执，跳到改线面板对应改线单并定位该回执。
+  if (receipt.routeId) {
+    void router.push({ path: '/reroute', query: { route: String(receipt.routeId), receipt: receiptNo } })
+  } else {
+    errorMessage.value = `历史回执 ${receiptNo} 可在巡线交接记录中查验，领取范围：${receipt.claimedScope.join('、')}`
+  }
+}
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -190,5 +259,46 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+onMounted(() => {
+  void reload()
+  loadOwnership()
+})
 </script>
+
+<style scoped>
+.takeover-block {
+  margin-top: 18px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.takeover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.takeover-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+.badge.actionable {
+  background: #dce9cc;
+  color: #163e32;
+}
+.badge.pending {
+  background: #fbe7c6;
+  color: #8a5a12;
+}
+.badge.unassociated {
+  background: #e6ede7;
+  color: var(--muted);
+}
+</style>

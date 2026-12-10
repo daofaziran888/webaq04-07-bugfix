@@ -1,5 +1,24 @@
 import type { EntryRow } from './types'
 
+// 生产版路径变更共 51 份：3 份样例、1 份北坡改线，其余为历史批量变更。
+// 历史批量变更使用独立的桩号文本，不会误命中北坡相关区段。
+const BATCH_ROUTES: EntryRow[] = Array.from({ length: 47 }, (_, index) => {
+  const id = index + 5
+  return {
+    id,
+    status: '已确认',
+    pending: false,
+    abnormal: false,
+    原路径: `批量旧线桩号 K${30 + id}-K${40 + id}`,
+    新路径: `批量新线桩号 K${30 + id}-K${42 + id}`,
+    变更原因: '线路日常调整',
+    登记编号: `ROUT-BATCH-${String(id).padStart(4, '0')}`,
+    负责人: '设计员',
+    生效版本: 'v2026-batch',
+    附注: '历史批量变更记录',
+  }
+})
+
 // 示例数据：首次打开时播种，之后浏览器里的改动优先，重置才会回到这份。
 export const SEED_ROWS: Record<string, EntryRow[]> = {
   "segment": [
@@ -41,6 +60,32 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "负责人": "光缆区段样例3",
       "生效版本": "光缆区段样例3",
       "附注": "光缆区段样例3"
+    },
+    {
+      "id": 4,
+      "status": "已确认",
+      "pending": false,
+      "abnormal": true,
+      "区段编号": "SEGM-7",
+      "起点位置": "",
+      "终点位置": "东谷 K12+700",
+      "登记编号": "SEGM-7",
+      "负责人": "北坡巡线班",
+      "生效版本": "v2021",
+      "附注": "旧台账迁移区段，起点位置缺失，待现场核查"
+    },
+    {
+      "id": 5,
+      "status": "已确认",
+      "pending": false,
+      "abnormal": false,
+      "区段编号": "SEGM-9",
+      "起点位置": "北坡垭口 K12+000",
+      "终点位置": "东谷 K12+600",
+      "登记编号": "SEGM-9",
+      "负责人": "北坡巡线班",
+      "生效版本": "v2021",
+      "附注": "旧线位置明确，随北坡至东谷改线保留施工关联"
     }
   ],
   "pole": [
@@ -205,7 +250,21 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "负责人": "路径变更样例3",
       "生效版本": "路径变更样例3",
       "附注": "路径变更样例3"
-    }
+    },
+    {
+      "id": 4,
+      "status": "待确认",
+      "pending": true,
+      "abnormal": false,
+      "原路径": "北坡垭口 K12+000 沿旧线至东谷 K12+700，涉及 SEGM-7",
+      "新路径": "北坡垭口 K12+000 改线经山脊至东谷 K12+700",
+      "变更原因": "北坡规划改造（北坡至东谷改线）",
+      "登记编号": "ROUT-BEIPO-01",
+      "负责人": "设计员",
+      "生效版本": "v2026-12",
+      "附注": "SEGM-7 旧台账缺起点需现场核查；SEGM-9 起点位置明确保留施工关联"
+    },
+    ...BATCH_ROUTES
   ],
   "fault": [
     {
@@ -738,6 +797,19 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "负责人": "巡线交接样例3",
       "生效版本": "巡线交接样例3",
       "附注": "巡线交接样例3"
+    },
+    {
+      "id": 4,
+      "status": "已确认",
+      "pending": false,
+      "abnormal": false,
+      "交出人员": "上一班巡线员",
+      "接手人员": "北坡当班人员",
+      "交接区段": "SEGM-7（北坡至东谷旧线，起点台账缺失）",
+      "登记编号": "HAND-BEIPO-01",
+      "负责人": "北坡巡线班",
+      "生效版本": "v2026-12",
+      "附注": "历史接手记录，按实际领取范围 SEGM-7 查验"
     }
   ],
 }

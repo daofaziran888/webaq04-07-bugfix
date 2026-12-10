@@ -151,16 +151,89 @@ export function aggregateSpliceLossBySegment(spliceRows: EntryRow[]): SpliceAtte
 // writer: route, consumer: segment & pole
 // ============================================================
 
+/** 区段在一次改线中的归属判定。 */
+export type RouteScopeClassification = 'actionable' | 'pending'
+
+export interface RouteScopeItem {
+  segmentId: string
+  /** actionable = 可办理（位置证明齐全，保留施工关联）；pending = 待核（旧台账缺起点等） */
+  classification: RouteScopeClassification
+  startPosition: string
+  endPosition: string
+  /** 位置证明：说明凭什么进入该范围，UI 直接展示 */
+  evidence: string
+}
+
 export interface RouteImpact {
   routeRow: EntryRow
+  /** 仅统计位置证明齐全、可直接办理的区段（与施工清单口径一致） */
   affectedSegments: string[]
+  /** 旧台账信息不全、需现场核查的区段，不计入受影响区段数 */
+  pendingSegments: string[]
+  scopeItems: RouteScopeItem[]
   affectedPoles: string[]
   impactLevel: 'high' | 'medium' | 'low'
+}
+
+function pathContains(path: string, token: string): boolean {
+  const trimmed = token.trim()
+  // 关键修复：空字符串不能参与包含判断，否则旧台账缺起点的区段会被全部误算。
+  return trimmed !== '' && path.includes(trimmed)
+}
+
+/**
+ * 判定单个区段相对于一次路径变更的归属：
+ * - 起点位置命中原路径/新路径 → 可办理，保留施工关联，并给出位置证明；
+ * - 起点缺失（或未命中）但变更单引用了区段编号/终点 → 待核，等待现场核查。
+ */
+export function classifySegmentForRoute(route: EntryRow, seg: EntryRow): RouteScopeItem | null {
+  const oldPath = String(route['原路径'] ?? '')
+  const newPath = String(route['新路径'] ?? '')
+  const segmentId = String(seg['区段编号'] ?? '').trim()
+  const start = String(seg['起点位置'] ?? '').trim()
+  const end = String(seg['终点位置'] ?? '').trim()
+
+  const idReferenced = segmentId !== '' && (oldPath.includes(segmentId) || newPath.includes(segmentId))
+  const startInOld = pathContains(oldPath, start)
+  const startInNew = pathContains(newPath, start)
+  const endHit = pathContains(oldPath, end) || pathContains(newPath, end)
+
+  if (startInOld || startInNew) {
+    return {
+      segmentId,
+      classification: 'actionable',
+      startPosition: start,
+      endPosition: end,
+      evidence: `起点位置「${start}」命中${startInOld ? '原路径' : '新路径'}，施工关联保留`,
+    }
+  }
+
+  if (idReferenced || endHit) {
+    const reason =
+      start === ''
+        ? '旧台账缺少起点位置'
+        : `起点位置「${start}」未命中变更单路径文本`
+    const basis = idReferenced
+      ? `变更单引用区段编号「${segmentId}」`
+      : `终点位置「${end}」命中路径`
+    return {
+      segmentId,
+      classification: 'pending',
+      startPosition: start,
+      endPosition: end,
+      evidence: `${reason}，${basis}，列入待核范围`,
+    }
+  }
+
+  return null
 }
 
 /**
  * 路径变更影响区段经过的杆塔坐标，
  * 根据变更原因判断影响程度。
+ *
+ * 影响区段只统计有明确位置证明的「可办理」区段；旧台账缺起点、
+ * 无法凭位置命中的区段进入「待核」列表，不再虚增受影响数量。
  */
 export function assessRouteImpact(
   routeRows: EntryRow[],
@@ -172,17 +245,23 @@ export function assessRouteImpact(
     const newPath = String(route['新路径'] ?? '')
     const reason = String(route['变更原因'] ?? '')
 
-    const affectedSegments = segmentRows
-      .filter((seg) => {
-        const start = String(seg['起点位置'] ?? '')
-        return oldPath.includes(start) || newPath.includes(start)
-      })
-      .map((s) => String(s['区段编号'] ?? ''))
+    const scopeItems = segmentRows
+      .map((seg) => classifySegmentForRoute(route, seg))
+      .filter((item): item is RouteScopeItem => item !== null)
+
+    const affectedSegments = scopeItems
+      .filter((item) => item.classification === 'actionable')
+      .map((item) => item.segmentId)
+
+    const pendingSegments = scopeItems
+      .filter((item) => item.classification === 'pending')
+      .map((item) => item.segmentId)
 
     const affectedPoles = poleRows
       .filter((pole) => {
-        const coord = String(pole['经纬坐标'] ?? '')
-        return oldPath.includes(coord) || newPath.includes(coord)
+        const coord = String(pole['经纬坐标'] ?? '').trim()
+        // 同样跳过空坐标，避免 includes('') 误关联。
+        return coord !== '' && (oldPath.includes(coord) || newPath.includes(coord))
       })
       .map((p) => String(p['杆塔编号'] ?? ''))
 
@@ -193,7 +272,7 @@ export function assessRouteImpact(
           ? 'medium'
           : 'low'
 
-    return { routeRow: route, affectedSegments, affectedPoles, impactLevel }
+    return { routeRow: route, affectedSegments, pendingSegments, scopeItems, affectedPoles, impactLevel }
   })
 }
 
